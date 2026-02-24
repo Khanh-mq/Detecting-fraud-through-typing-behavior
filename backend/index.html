@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keystroke Data Collector with Prediction</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+    <div class="bg-white p-6 rounded-lg shadow-lg w-full max-w-md">
+        <h1 class="text-2xl font-bold mb-4 text-center">Keystroke Data Collector</h1>
+        <p class="mb-4 text-center">Type the string: <span class="font-mono font-bold">maiquockhanh</span></p>
+        <input
+            type="text"
+            id="inputField"
+            class="w-full p-2 border rounded mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Start typing here..."
+            autocomplete="off"
+        >
+        <p id="status" class="text-sm text-gray-600 mb-4"></p>
+        <div id="output" class="text-sm text-gray-800 mb-4 max-h-40 overflow-y-auto"></div>
+        <div id="prediction" class="text-sm text-gray-800 mb-4 hidden"></div>
+        <div class="flex flex-wrap justify-between gap-2">
+            <button
+                id="downloadRaw"
+                class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400"
+                disabled
+            >
+                Download Raw Data
+            </button>
+            <button
+                id="downloadFeatures"
+                class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400"
+                disabled
+            >
+                Download Features
+            </button>
+            <button
+                id="predictBtn"
+                class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 disabled:bg-gray-400"
+                disabled
+            >
+                Predict
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const TARGET_STRING = "maiquockhanh";
+        let keystrokeData = [];
+        let typedString = "";
+        let currentPress = {};
+
+        const inputField = document.getElementById("inputField");
+        const status = document.getElementById("status");
+        const output = document.getElementById("output");
+        const predictionDiv = document.getElementById("prediction");
+        const downloadRawBtn = document.getElementById("downloadRaw");
+        const downloadFeaturesBtn = document.getElementById("downloadFeatures");
+        const predictBtn = document.getElementById("predictBtn");
+
+        function resetData() {
+            keystrokeData = [];
+            typedString = "";
+            currentPress = {};
+            inputField.value = "";
+            status.textContent = "String incorrect. Please start over.";
+            output.innerHTML = "";
+            predictionDiv.innerHTML = "";
+            predictionDiv.classList.add("hidden");
+            downloadRawBtn.disabled = true;
+            downloadFeaturesBtn.disabled = true;
+            predictBtn.disabled = true;
+        }
+
+        inputField.addEventListener("keydown", (event) => {
+            if (typedString.length >= TARGET_STRING.length) {
+                event.preventDefault();
+                return;
+            }
+
+            const char = event.key;
+            if (char.length !== 1 || !/[a-z]/.test(char)) return;
+
+            const pressTime = performance.now() / 1000;
+            currentPress[typedString.length] = pressTime;
+
+            output.innerHTML += `Pressed: ${char} at ${pressTime.toFixed(4)} sec<br>`;
+            output.scrollTop = output.scrollHeight;
+        });
+
+        inputField.addEventListener("keyup", (event) => {
+            const char = event.key;
+            if (char.length !== 1 || !/[a-z]/.test(char)) return;
+
+            const releaseTime = performance.now() / 1000;
+            const pressTime = currentPress[typedString.length];
+
+            if (pressTime === undefined) return;
+
+            const holdTime = releaseTime - pressTime;
+
+            keystrokeData.push({
+                char,
+                press_time: pressTime,
+                release_time: releaseTime,
+                hold_time: holdTime
+            });
+
+            typedString += char;
+            inputField.value = typedString;
+
+            output.innerHTML += `Released: ${char} at ${releaseTime.toFixed(4)} sec (hold: ${holdTime.toFixed(4)} sec)<br>`;
+            output.innerHTML += `Current typed string: ${typedString}<br>`;
+            output.scrollTop = output.scrollHeight;
+
+            delete currentPress[typedString.length - 1];
+
+            if (!TARGET_STRING.startsWith(typedString)) {
+                resetData();
+                return;
+            }
+
+            if (typedString === TARGET_STRING) {
+                status.textContent = "Completed! Data collection finished.";
+                inputField.disabled = true;
+                downloadRawBtn.disabled = false;
+                downloadFeaturesBtn.disabled = false;
+                predictBtn.disabled = false;
+                computeAndDisplayFeatures();
+            }
+        });
+
+        function computeFeatures(data) {
+            const features = [];
+            const n = data.length;
+            if (n !== 12) {
+                console.error("Expected 12 characters, got:", n);
+            }
+            // Hold times (H)
+            for (let i = 0; i < n; i++) {
+                features.push(parseFloat(data[i].hold_time.toFixed(4)));
+            }
+            // DD and UD times
+            for (let i = 0; i < n - 1; i++) {
+                const dd = data[i + 1].press_time - data[i].press_time;
+                const ud = data[i + 1].press_time - data[i].release_time;
+                features.push(parseFloat(dd.toFixed(4)));
+                features.push(parseFloat(ud.toFixed(4)));
+            }
+            console.log("Generated features array:", features);
+            return features;
+        }
+
+        function computeAndDisplayFeatures() {
+            const features = computeFeatures(keystrokeData);
+            output.innerHTML += "<br><strong>Computed Features:</strong><br>";
+            features.forEach((value, index) => {
+                output.innerHTML += `Feature_${index}: ${value}<br>`;
+            });
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function downloadCSV(data, filename, fieldnames) {
+            const rows = data.map(row => fieldnames.map(field => row[field] || "").join(","));
+            const csvContent = ["data:text/csv;charset=utf-8," + fieldnames.join(",")].concat(rows).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", filename);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        downloadRawBtn.addEventListener("click", () => {
+            const rawFieldnames = ["char", "press_time", "release_time", "hold_time"];
+            downloadCSV(keystrokeData, "keystroke_raw.csv", rawFieldnames);
+        });
+
+        downloadFeaturesBtn.addEventListener("click", () => {
+            const features = computeFeatures(keystrokeData);
+            const featureFieldnames = features.map((_, i) => `Feature_${i}`);
+            const featureData = [Object.fromEntries(features.map((v, i) => [`Feature_${i}`, v]))];
+            downloadCSV(featureData, "keystroke_features.csv", featureFieldnames);
+        });
+
+        predictBtn.addEventListener("click", async () => {
+            const features = computeFeatures(keystrokeData);
+            predictionDiv.classList.remove("hidden");
+            predictionDiv.innerHTML = "Sending data for prediction...";
+
+            try {
+                const API_ENDPOINT = 'http://localhost:5000/predict';
+                console.log("Sending payload:", JSON.stringify({ features }, null, 2));
+
+                const response = await fetch(API_ENDPOINT, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ features })
+                });
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(`API request failed with status ${response.status}: ${errorText}`);
+                }
+
+                const result = await response.json();
+                console.log("API response:", result);
+
+                if (result.error) {
+                    throw new Error(result.error);
+                }
+
+                predictionDiv.innerHTML = `
+                    <strong>Prediction Result:</strong><br>
+                    Status: ${result.prediction}<br>
+                    Raw Prediction: ${result.raw_prediction}
+                `;
+            } catch (error) {
+                predictionDiv.innerHTML = `<span class="text-red-500">Error: ${error.message}</span>`;
+                console.error("Prediction error:", error);
+            }
+        });
+    </script>
+</body>
+</html>
